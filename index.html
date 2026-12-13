@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Spese</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f6e56">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Spese">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--tx:#1d1d1b;--mu:#76746d;--ln:#e4e2db;--ac:#0f6e56;--ac2:#e5f3ee;--ex:#c2410c;--in:#0f6e56;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1f1d;--tx:#f1efe8;--mu:#9a978e;--ln:#32312d;--ac:#3fb592;--ac2:#18332b;--ex:#f0875a;--in:#3fb592;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:560px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top,0px)) 14px calc(30px + env(safe-area-inset-bottom,0px))}
+.top{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:20px;margin:4px 0 10px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:14px;margin:10px 0}
+.seg{display:flex;border:1px solid var(--ln);border-radius:10px;overflow:hidden;margin-bottom:12px}
+.seg button{flex:1;padding:10px;border:0;background:transparent;color:var(--mu);font:inherit;font-weight:600}
+.seg button.on{background:var(--ac2);color:var(--ac)}
+input,select{width:100%;padding:12px;border:1px solid var(--ln);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;margin-bottom:10px}
+#amt{font-size:34px;font-weight:700;text-align:center}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.chip{padding:8px 12px;border:1px solid var(--ln);border-radius:20px;background:var(--bg);color:var(--tx);font:inherit;font-size:14px}
+.chip.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.go{width:100%;padding:14px;border:0;border-radius:12px;background:var(--ac);color:#fff;font:inherit;font-weight:700;font-size:17px}
+.lnk{border:0;background:none;color:var(--mu);font:inherit;font-size:14px;padding:6px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tx{padding:10px 0;border-top:1px solid var(--ln)}.tx:first-child{border-top:0}
+.mu{color:var(--mu)}.ex{color:var(--ex)}.in{color:var(--in)}
+.del{border:0;background:none;color:var(--mu);font-size:18px;padding:4px 8px}
+.msg{font-size:14px;color:var(--mu);text-align:center;min-height:20px;margin-top:8px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<section id="login" class="hide">
+ <h1>Spese</h1>
+ <div class="card">
+  <input id="em" type="email" autocomplete="username" placeholder="Email">
+  <input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+  <button class="go" id="lg">Accedi</button>
+  <div class="msg" id="lmsg"></div>
+ </div>
+</section>
+
+<section id="app" class="hide">
+ <div class="top"><h1>Nuovo movimento</h1><div><span id="st" class="mu" style="font-size:13px"></span><button class="lnk" id="out">Esci</button></div></div>
+ <div class="card">
+  <div class="seg"><button id="bs" class="on">Spesa</button><button id="bi">Entrata</button></div>
+  <input id="amt" type="number" inputmode="decimal" step="0.01" placeholder="0,00 €">
+  <div class="chips" id="cats"></div>
+  <select id="acc"></select>
+  <input id="mer" list="mers" placeholder="Esercente (es. Esselunga)"><datalist id="mers"></datalist>
+  <input id="note" placeholder="Nota (facoltativa)">
+  <input id="tags" placeholder="Tag separati da spazio (es. vacanza lavoro)">
+  <input id="date" type="date">
+  <button class="go" id="save">Salva</button>
+  <div class="msg" id="msg"></div>
+ </div>
+ <div class="card"><b>Ultimi movimenti</b><div id="rec" style="margin-top:6px"></div></div>
+</section>
+
+<script>
+const URL_="https://bfzpxmpqfcwnnbgiprhv.supabase.co",KEY="sb_publishable_qYUCyODHd9hdVvtg3CsN_w_6AmVvrGv";
+const $=id=>document.getElementById(id);
+const ls={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set:(k,v)=>localStorage.setItem(k,JSON.stringify(v))};
+const eur=n=>Number(n).toLocaleString("it-IT",{style:"currency",currency:"EUR"});
+const iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+let S=ls.get("sb",null),type="spesa",cat=null,cats=ls.get("cats",[]),accs=ls.get("accs",[]),queue=ls.get("queue",[]),recent=ls.get("recent",[]);
+
+async function tokenReq(grant,body){
+ const r=await fetch(URL_+"/auth/v1/token?grant_type="+grant,{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.msg||j.error_description||"Errore"),{auth:true});
+ S={access_token:j.access_token,refresh_token:j.refresh_token,exp:Date.now()+j.expires_in*1000};ls.set("sb",S);
+}
+async function api(path,o={}){
+ if(S.exp-Date.now()<60000){try{await tokenReq("refresh_token",{refresh_token:S.refresh_token})}catch(e){if(e.auth){logout();throw e}throw e}}
+ const r=await fetch(URL_+"/rest/v1/"+path,{...o,headers:{apikey:KEY,Authorization:"Bearer "+S.access_token,"Content-Type":"application/json",...o.headers}});
+ if(!r.ok){const t=await r.text();throw Object.assign(new Error(t),{http:r.status})}
+ return r.status===204?null:r.text().then(t=>t?JSON.parse(t):null);
+}
+function logout(){S=null;localStorage.removeItem("sb");show()}
+function show(){$("login").classList.toggle("hide",!!S);$("app").classList.toggle("hide",!S);if(S)start()}
+
+$("lg").onclick=async()=>{
+ $("lmsg").textContent="Accesso…";
+ try{await tokenReq("password",{email:$("em").value.trim(),password:$("pw").value});$("lmsg").textContent="";show()}
+ catch(e){$("lmsg").textContent="Email o password non corretti"}
+};
+$("out").onclick=()=>{if(confirm("Uscire dall’app?"))logout()};
+
+function drawCats(){
+ const w=$("cats");w.textContent="";
+ cats.filter(c=>c.kind===type).forEach(c=>{const b=document.createElement("button");b.className="chip"+(c.id===cat?" on":"");
+  b.textContent=(c.icon?c.icon+" ":"")+c.name;b.onclick=()=>{cat=c.id;drawCats()};w.appendChild(b)});
+}
+function drawAccs(){
+ const s=$("acc"),last=localStorage.getItem("lastAcc");s.textContent="";
+ accs.forEach(a=>{const o=document.createElement("option");o.value=a.id;o.textContent=a.name;if(a.id===last)o.selected=true;s.appendChild(o)});
+}
+function setType(t){type=t;cat=null;$("bs").classList.toggle("on",t==="spesa");$("bi").classList.toggle("on",t==="entrata");drawCats()}
+$("bs").onclick=()=>setType("spesa");$("bi").onclick=()=>setType("entrata");
+
+function drawRecent(){
+ const w=$("rec");w.textContent="";
+ const cn=id=>(cats.find(c=>c.id===id)||{}).name||"";
+ const items=[...queue.map(q=>({...q,pending:true,cname:cn(q.category_id)})),...recent.map(r=>({...r,cname:r.categories?r.categories.name:""}))].slice(0,15);
+ if(!items.length){w.innerHTML='<span class="mu">Ancora nessun movimento</span>';return}
+ items.forEach(x=>{
+  const d=document.createElement("div");d.className="tx row";
+  d.innerHTML='<div><div></div><small class="mu"></small></div><div class="row"><b></b><button class="del">✕</button></div>';
+  d.querySelector("div div").textContent=(x.cname||"Senza categoria")+(x.pending?" ⏳":"");
+  d.querySelector("small").textContent=new Date(x.occurred_on).toLocaleDateString("it-IT",{day:"numeric",month:"short"})+(x.merchant?" · "+x.merchant:"");
+  const b=d.querySelector("b");b.textContent=(x.kind==="entrata"?"+":"−")+eur(x.amount);b.className=x.kind==="entrata"?"in":"ex";
+  d.querySelector(".del").onclick=()=>remove(x);w.appendChild(d);
+ });
+ const m=[...new Set(recent.map(r=>r.merchant).filter(Boolean))];
+ $("mers").innerHTML="";m.forEach(v=>{const o=document.createElement("option");o.value=v;$("mers").appendChild(o)});
+}
+async function remove(x){
+ if(!confirm("Eliminare questo movimento?"))return;
+ if(x.pending){queue=queue.filter(q=>q.client_id!==x.client_id);ls.set("queue",queue);drawRecent();return}
+ try{await api("transactions?id=eq."+x.id,{method:"PATCH",body:JSON.stringify({deleted_at:new Date().toISOString()})});await loadRecent()}
+ catch(e){$("msg").textContent="Serve connessione per eliminare"}
+}
+
+async function sync(){
+ if(!S)return;
+ try{
+  while(queue.length){
+   await api("transactions?on_conflict=user_id,client_id",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=minimal"},body:JSON.stringify(queue[0])});
+   queue.shift();ls.set("queue",queue);
+  }
+  await loadRef();await loadRecent();$("st").textContent="● online";
+ }catch(e){$("st").textContent=queue.length?"○ "+queue.length+" da inviare":"○ offline";drawRecent()}
+}
+async function loadRef(){
+ cats=await api("categories?select=id,name,kind,icon&order=name");ls.set("cats",cats);
+ accs=await api("accounts?select=id,name&archived=eq.false&order=created_at");ls.set("accs",accs);
+ drawCats();drawAccs();
+}
+async function loadRecent(){
+ recent=await api("transactions?select=id,kind,amount,occurred_on,merchant,categories(name)&deleted_at=is.null&order=occurred_on.desc,created_at.desc&limit=15");
+ ls.set("recent",recent);drawRecent();
+}
+
+$("save").onclick=()=>{
+ const a=parseFloat(String($("amt").value).replace(",","."));
+ if(!(a>0))return $("msg").textContent="Inserisci un importo";
+ if(!cat)return $("msg").textContent="Scegli una categoria";
+ const o={client_id:crypto.randomUUID(),kind:type,amount:Math.round(a*100)/100,occurred_on:$("date").value||iso(new Date()),
+  account_id:$("acc").value||null,category_id:cat,merchant:$("mer").value.trim()||null,note:$("note").value.trim()||null,
+  tags:$("tags").value.toLowerCase().split(/[\s,]+/).filter(Boolean)};
+ localStorage.setItem("lastAcc",o.account_id||"");
+ queue.push(o);ls.set("queue",queue);
+ ["amt","mer","note","tags"].forEach(i=>$(i).value="");cat=null;drawCats();drawRecent();
+ $("msg").textContent="Salvato ✓";setTimeout(()=>$("msg").textContent="",1800);sync();
+};
+
+let started=false;
+function start(){$("date").value=iso(new Date());drawCats();drawAccs();drawRecent();sync();if(!started){started=true;addEventListener("online",sync);document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()})}}
+show();
+if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js"));
+</script>
+</body>
+</html>
